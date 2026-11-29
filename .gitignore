@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Benchmark outputs produced at run time; only commit final results
+results/*
+!results/final/
+!results/final/*.csv
+
+# Full .scen dataset (original data, not committed)
+Data/original_full/
