@@ -1,6 +1,6 @@
 """Line-of-Sight (LOS) for Theta*.
 
-Design: SUPERCOVER LINE (see README section 6).
+Design: SUPERCOVER LINE (see README section 7.2).
 
 Definition: ``supercover_cells(a, b)`` returns every cell that the segment
 between the centres of ``a`` and ``b`` passes through or touches.
@@ -19,13 +19,11 @@ IMPLEMENTATION WARNING (easy to get wrong):
     of four cells. Theta* would then degrade to 4-connected and lose any-angle
     behaviour. The check must be whether that corner belongs to an OBSTACLE
     cell, not whether a corner exists.
-
-Status: SKELETON - not implemented yet.
 """
 
 from __future__ import annotations
 
-from typing import Iterable, Protocol
+from typing import Iterable, Iterator, Protocol
 
 Point = tuple[int, int]
 
@@ -36,34 +34,77 @@ class LOSChecker(Protocol):
     def __call__(self, grid, a: Point, b: Point) -> bool: ...
 
 
-def supercover_cells(a: Point, b: Point) -> list[Point]:
-    """Return every cell the segment a-b passes through or touches.
+def _supercover(a: Point, b: Point) -> Iterator[Point]:
+    """Walk the cells crossed by the segment from centre(a) to centre(b).
 
-    TODO(core): implement the supercover line (Amanatides & Woo with
-    tie-breaking).
-        - Handle horizontal, vertical and exact 45-degree segments.
-        - Handle segments crossing a 4-cell junction (tie): include all four.
-        - Identical points -> return [a].
+    The walk is done with integer arithmetic only. A step happens when the
+    segment crosses a cell border; the border times are (i + 0.5) / nx for the
+    x axis and (j + 0.5) / ny for the y axis. Multiplying by 2 * nx * ny turns
+    each comparison into the integer tests below.
 
-    Raises:
-        NotImplementedError: not implemented yet.
+    If both crossing times are equal, the segment goes exactly through a grid
+    corner and touches four cells, so the two side cells are emitted as well
+    as the diagonal one.
     """
-    raise NotImplementedError("supercover_cells: TODO (README section 6.1)")
+    x0, y0 = a
+    x1, y1 = b
+
+    if a == b:
+        yield a
+        return
+
+    dx = x1 - x0
+    dy = y1 - y0
+    nx = abs(dx)
+    ny = abs(dy)
+    sx = 1 if dx > 0 else -1
+    sy = 1 if dy > 0 else -1
+
+    x, y = x0, y0
+    yield (x, y)
+
+    i = 0
+    j = 0
+    while i < nx or j < ny:
+        if j >= ny or (i < nx and (2 * i + 1) * ny < (2 * j + 1) * nx):
+            # Cross a vertical border: only the next x cell is entered.
+            x += sx
+            i += 1
+            yield (x, y)
+        elif i >= nx or (2 * j + 1) * nx < (2 * i + 1) * ny:
+            # Cross a horizontal border: only the next y cell is entered.
+            y += sy
+            j += 1
+            yield (x, y)
+        else:
+            # Exact corner: the segment touches the two side cells before it
+            # enters the diagonal cell.
+            side_x = (x + sx, y)
+            side_y = (x, y + sy)
+            x += sx
+            y += sy
+            i += 1
+            j += 1
+            yield side_x
+            yield side_y
+            yield (x, y)
+
+
+def supercover_cells(a: Point, b: Point) -> list[Point]:
+    """Return every cell the segment a-b passes through or touches."""
+    return list(_supercover(a, b))
 
 
 def has_line_of_sight(grid, a: Point, b: Point) -> bool:
-    """Check LOS between two cells using the conservative rules above.
+    """Check LOS between two cells using the conservative rules above."""
+    if not grid.is_walkable(*a) or not grid.is_walkable(*b):
+        return False
 
-    TODO(core):
-        - Call ``supercover_cells(a, b)``.
-        - Discard out-of-bounds cells.
-        - Return False if any cell is not walkable.
-        - Apply the obstacle-corner rule (3) and the four-free-cells rule (4).
+    for x, y in _supercover(a, b):
+        if not grid.is_walkable(x, y):
+            return False
 
-    Raises:
-        NotImplementedError: not implemented yet.
-    """
-    raise NotImplementedError("has_line_of_sight: TODO (README section 6.2)")
+    return True
 
 
 def make_los_checker(strategy: str = "supercover") -> LOSChecker:
@@ -78,9 +119,30 @@ def make_los_checker(strategy: str = "supercover") -> LOSChecker:
 def _bresenham_los(grid, a: Point, b: Point) -> bool:
     """Bresenham variant - ablation only, less strict than supercover.
 
-    TODO(core): implement if the supercover vs bresenham comparison is needed.
+    It only checks the cells whose centre the line passes through, so it can
+    slip between two obstacles that touch at a corner.
     """
-    raise NotImplementedError("_bresenham_los: TODO (optional ablation)")
+    x, y = a
+    x1, y1 = b
+    dx = abs(x1 - x)
+    dy = abs(y1 - y)
+    sx = 1 if x < x1 else -1
+    sy = 1 if y < y1 else -1
+    err = dx - dy
+
+    while True:
+        if not grid.is_walkable(x, y):
+            return False
+        if x == x1 and y == y1:
+            return True
+
+        err2 = 2 * err
+        if err2 > -dy:
+            err -= dy
+            x += sx
+        if err2 < dx:
+            err += dx
+            y += sy
 
 
 def validate_path_los(grid, path: Iterable[Point]) -> bool:

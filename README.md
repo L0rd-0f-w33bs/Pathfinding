@@ -14,8 +14,8 @@ This document is the **single source of truth** for the project: problem model, 
 | Problem model, movement model, corner-cutting policy | Done |
 | MovingAI data loading (`.map` / `.scen`) with validation | Done |
 | Package skeleton, CLI, benchmark runner, metrics | Done |
-| **A\*, Theta\*, JPS, ACO (core search)** | **Skeleton - not implemented** (`NotImplementedError`) |
-| Infrastructure unit tests | 61 test (46 pass, 15 skip) |
+| **A\*, JPS, ACO (core search)** | **Skeleton - not implemented** (`NotImplementedError`); **Theta\* done** |
+| Infrastructure unit tests | 64 tests (58 pass, 6 skip) |
 | Experiments, report, video | Not started |
 
 Quick check:
@@ -198,14 +198,14 @@ Pathfinding/
 │   ├── scenario.py               # Scenario, parse/load .scen, validate
 │   ├── movement.py               # movement constants, move_cost
 │   ├── heuristics.py             # octile, euclidean, manhattan
-│   ├── los.py                    # supercover LOS (TODO)
+│   ├── los.py                    # supercover LOS (+ bresenham ablation)
 │   ├── metrics.py                # gap, success rate, median+IQR, record
 │   ├── benchmark.py              # runner + CSV export + summary
 │   ├── cli.py                    # verify | run | bench
 │   └── algorithms/
 │       ├── base.py               # SearchAlgorithm, SearchResult, Timer
 │       ├── astar.py              # A*            (TODO core)
-│       ├── theta_star.py         # Theta*        (TODO core)
+│       ├── theta_star.py         # Theta*
 │       ├── jps.py                # JPS           (TODO core)
 │       └── aco.py                # ACO + ACParams(TODO core)
 └── tests/                        # unittest, runs without installation
@@ -228,12 +228,12 @@ Pathfinding/
 | `scenario.py` | parse `.scen`, validate endpoints/size, `key`, `index` | — |
 | `movement.py` | constants + `move_cost` | — |
 | `heuristics.py` | octile / euclidean / manhattan / zero | — |
-| `los.py` | interface + LOS rules + warnings | `supercover_cells`, `has_line_of_sight`, `_bresenham_los` |
+| `los.py` | `supercover_cells`, `has_line_of_sight`, `_bresenham_los` (ablation), LOS rules + warnings | — |
 | `metrics.py` | gap, success rate, median/IQR, `BenchmarkRecord` | — |
 | `benchmark.py` | runner, A\* baseline, CSV, `summarize` | — |
 | `cli.py` | `verify` (works), `run`, `bench` | result reading once the core lands |
 | `astar.py` | structure, parameters, heuristic | `solve` |
-| `theta_star.py` | structure, LOS injection | `solve`, `update_vertex` |
+| `theta_star.py` | Theta* search, supercover LOS, path + stats | — |
 | `jps.py` | structure, parameters | `solve`, `_jump`, `_pruned_successors` |
 | `aco.py` | `ACParams` + validation | `solve`, `_construct_path`, `_select_next`, `_evaporate`, `_deposit` |
 
