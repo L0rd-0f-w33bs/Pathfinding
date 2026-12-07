@@ -1,0 +1,47 @@
+{
+  "source_dir": "Data/tune_data",
+  "families": "room",
+  "count_per_map": 3,
+  "maps": {
+    "16room_001.map.scen": {
+      "total": 2000,
+      "kept": 3,
+      "seed": 975169103,
+      "indexes": [
+        135,
+        267,
+        1597
+      ]
+    },
+    "32room_001.map.scen": {
+      "total": 2060,
+      "kept": 3,
+      "seed": 3844285069,
+      "indexes": [
+        1160,
+        1315,
+        2021
+      ]
+    },
+    "64room_001.map.scen": {
+      "total": 2200,
+      "kept": 3,
+      "seed": 2066323964,
+      "indexes": [
+        265,
+        491,
+        1382
+      ]
+    },
+    "8room_001.map.scen": {
+      "total": 2120,
+      "kept": 3,
+      "seed": 1372713874,
+      "indexes": [
+        386,
+        743,
+        1635
+      ]
+    }
+  }
+}
