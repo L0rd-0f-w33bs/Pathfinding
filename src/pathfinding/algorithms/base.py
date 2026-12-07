@@ -53,6 +53,14 @@ class SearchAlgorithm(ABC):
         raise NotImplementedError
 
     # ------------------------------------------------------------------ helpers
+    def for_run(self, run: int) -> "SearchAlgorithm":
+        """Return the algorithm configured for run number ``run``.
+
+        Deterministic algorithms return ``self``; stochastic algorithms
+        override this to derive a per-run seed (README section 9.1).
+        """
+        return self
+
     def check_endpoints(self, grid, start: Point, goal: Point) -> str | None:
         """Return an error message for invalid input, otherwise ``None``."""
         for label, (x, y) in (("start", start), ("goal", goal)):

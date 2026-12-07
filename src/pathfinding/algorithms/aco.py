@@ -32,7 +32,7 @@ Status: SKELETON.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from pathfinding.algorithms.base import Point, SearchAlgorithm, SearchResult
 
@@ -73,6 +73,17 @@ class AntColony(SearchAlgorithm):
     ) -> None:
         super().__init__(allow_corner_cutting=allow_corner_cutting)
         self.params = params or ACParams()
+
+    def for_run(self, run: int) -> "AntColony":
+        """Return a fresh colony with ``seed=run``.
+
+        The benchmark uses this so the 30 runs are 30 independent samples
+        instead of the same seed repeated 30 times.
+        """
+        return AntColony(
+            replace(self.params, seed=run),
+            allow_corner_cutting=self.allow_corner_cutting,
+        )
 
     def solve(self, grid, start: Point, goal: Point) -> SearchResult:
         """Run ACO and return the best path found.

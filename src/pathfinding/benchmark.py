@@ -1,21 +1,43 @@
-"""Benchmark runner: run a set of algorithms over a scenario set and export CSV.
+"""Benchmark runner: run algorithms over a scenario set and export CSV.
 
-This is measurement infrastructure, not algorithm logic. It will raise
-``NotImplementedError`` until the algorithm cores are implemented.
+Harness guarantees (PLAN B1-B12, B6 excluded):
+    B1  ``runs`` applies to stochastic algorithms only.
+    B2  the A* baseline is always computed (fallback: the .scen optimum).
+    B3  CSV rows carry run/seed/bucket/family/valid/timeout.
+    B7  every stochastic run gets a different seed (``algo.for_run``).
+    B8  every returned path is validated independently.
+    B9  ``summarize`` can group per family or per map.
+    B11 an ``env.json`` snapshot is written next to the CSV.
+    B12 a hard per-run timeout prevents a stochastic run from hanging.
 """
 
 from __future__ import annotations
 
 import csv
+import json
+import math
+import os
+import platform
+import signal
 import statistics
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Sequence
 
-from pathfinding.algorithms import SearchAlgorithm
+from pathfinding.algorithms import AStar, SearchAlgorithm
 from pathfinding.grid import load_movingai_map
 from pathfinding.metrics import BenchmarkRecord, optimality_gap
-from pathfinding.scenario import Scenario, group_by_map, load_scenarios
+from pathfinding.scenario import Scenario, group_by_map
+from pathfinding.validation import validate_result
+
+_INF = float("inf")
+_NAN = float("nan")
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass
@@ -25,18 +47,117 @@ class BenchmarkConfig:
     algorithms: Sequence[SearchAlgorithm]
     runs: int = 1
     output: Path | None = None
+    time_budget_ms: float | None = None
+    env: dict | None = None
+
+
+class _TimeoutError(TimeoutError):
+    """Raised by the benchmark hard timeout."""
+
+
+@contextmanager
+def time_limit(seconds: float | None):
+    """Raise ``_TimeoutError`` after ``seconds`` (POSIX only)."""
+    if seconds is None or seconds <= 0 or not hasattr(signal, "SIGALRM"):
+        yield
+        return
+
+    def _handler(_signum, _frame):
+        raise _TimeoutError(f"benchmark hard timeout after {seconds:.3f}s")
+
+    old = signal.signal(signal.SIGALRM, _handler)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, old)
+
+
+def map_family(name: str) -> str:
+    """Map family used for per-family summaries and the No Free Lunch claim."""
+    return "maze" if "maze" in name.lower() else "room"
+
+
+def _median(values: Sequence[float]) -> float:
+    vals = [v for v in values if v == v]  # drop NaN
+    return statistics.median(vals) if vals else _NAN
+
+
+def _baseline_reference(grid, sc: Scenario, cache: dict) -> tuple[float, str]:
+    """Canonical A* cost, with the .scen optimum as a safe fallback."""
+    key = sc.key
+    if key in cache:
+        return cache[key]
+    try:
+        res = AStar().solve(grid, sc.start, sc.goal)
+        if res.success:
+            cache[key] = (res.cost, "astar")
+        else:
+            cache[key] = (sc.optimal_distance, "scen")
+    except NotImplementedError:
+        # A* core not implemented yet: .scen was verified as its optimum.
+        cache[key] = (sc.optimal_distance, "scen")
+    return cache[key]
+
+
+def _seed_of(algo: SearchAlgorithm, run: int) -> int | None:
+    if not algo.stochastic:
+        return None
+    params = getattr(algo, "params", None)
+    seed = getattr(params, "seed", None)
+    return run if seed is None else int(seed)
+
+
+def _record(
+    *,
+    algorithm: str,
+    sc: Scenario,
+    success: bool,
+    cost: float,
+    reference: float,
+    gap: float,
+    runtime_ms: float,
+    expanded: int,
+    evaluations: int,
+    path_len: int,
+    run: int,
+    seed: int | None,
+    valid: bool,
+    timeout: bool,
+    los_calls: int = 0,
+    extra: dict | None = None,
+) -> BenchmarkRecord:
+    return BenchmarkRecord(
+        algorithm=algorithm,
+        map_name=sc.map_name,
+        scenario_index=sc.index,
+        start=sc.start,
+        goal=sc.goal,
+        success=success,
+        cost=cost,
+        reference_cost=reference,
+        gap=gap,
+        runtime_ms=runtime_ms,
+        expanded=expanded,
+        evaluations=evaluations,
+        path_len=path_len,
+        family=map_family(sc.map_name),
+        run=run,
+        seed=seed,
+        bucket=sc.bucket,
+        valid=valid,
+        timeout=timeout,
+        los_calls=los_calls,
+        extra=dict(extra or {}),
+    )
 
 
 def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
-    """Run every (algorithm x scenario x run) combination and return records.
-
-    For stochastic algorithms use ``runs >= 30`` (README section 9).
-    """
+    """Run every (algorithm x scenario x run) combination and return records."""
     by_map = group_by_map(config.scenarios)
-    grid_cache = {}
-
-    # Baseline: one A* run per scenario, used as reference_cost for the gap.
-    star = _find_astar(config.algorithms)
+    grid_cache: dict[str, object] = {}
+    baseline_cache: dict[tuple, tuple[float, str]] = {}
     records: list[BenchmarkRecord] = []
 
     for map_name, scens in by_map.items():
@@ -46,50 +167,100 @@ def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
             grid_cache[map_name] = grid
 
         for sc in scens:
-            reference = None
-            if star is not None:
-                ref = star.solve(grid, sc.start, sc.goal)
-                reference = ref.cost if ref.success else None
+            reference, reference_source = _baseline_reference(grid, sc, baseline_cache)
 
             for algo in config.algorithms:
-                for run in range(config.runs):
-                    res = algo.solve(grid, sc.start, sc.goal)
-                    success = bool(res.success)
-                    cost = res.cost if success else float("inf")
-                    gap = (
-                        optimality_gap(cost, reference)
-                        if success and reference
-                        else float("nan")
+                n_runs = config.runs if algo.stochastic else 1
+                for run in range(n_runs):
+                    algo_run = algo.for_run(run) if algo.stochastic else algo
+                    seed = _seed_of(algo_run, run)
+
+                    # B12: hard safety net around each stochastic run.
+                    hard_timeout = None
+                    if algo.stochastic and config.time_budget_ms:
+                        hard_timeout = config.time_budget_ms / 1000.0 + 5.0
+
+                    started = time.perf_counter()
+                    timed_out = False
+                    result = None
+                    try:
+                        with time_limit(hard_timeout):
+                            result = algo_run.solve(grid, sc.start, sc.goal)
+                    except _TimeoutError:
+                        timed_out = True
+                    elapsed_ms = (time.perf_counter() - started) * 1000.0
+
+                    if timed_out or result is None:
+                        records.append(
+                            _record(
+                                algorithm=algo.name,
+                                sc=sc,
+                                success=False,
+                                cost=_INF,
+                                reference=reference,
+                                gap=_NAN,
+                                runtime_ms=elapsed_ms,
+                                expanded=0,
+                                evaluations=0,
+                                path_len=0,
+                                run=run,
+                                seed=seed,
+                                valid=False,
+                                timeout=True,
+                                extra={"reference_source": reference_source},
+                            )
+                        )
+                        continue
+
+                    name = result.algorithm or algo.name
+                    valid, reason, _recomputed = validate_result(
+                        grid,
+                        result,
+                        algorithm=name,
+                        start=sc.start,
+                        goal=sc.goal,
+                        allow_corner_cutting=algo.allow_corner_cutting,
                     )
+                    success = bool(result.success and valid)
+                    cost = result.cost if success else _INF
+                    if success and reference is not None:
+                        gap = (
+                            optimality_gap(cost, reference)
+                            if reference > 0
+                            else (0.0 if cost == 0 else _NAN)
+                        )
+                    else:
+                        gap = _NAN
+
+                    extra = {
+                        "reference_source": reference_source,
+                        "valid_reason": reason if not valid else "",
+                    }
                     records.append(
-                        BenchmarkRecord(
-                            algorithm=res.algorithm,
-                            map_name=map_name,
-                            scenario_index=sc.index,
-                            start=sc.start,
-                            goal=sc.goal,
+                        _record(
+                            algorithm=name,
+                            sc=sc,
                             success=success,
                             cost=cost,
-                            reference_cost=reference if reference else float("nan"),
+                            reference=reference,
                             gap=gap,
-                            runtime_ms=res.runtime_ms,
-                            expanded=res.expanded,
-                            evaluations=res.evaluations,
-                            path_len=res.path_len,
-                            extra={"run": run, "bucket": sc.bucket},
+                            runtime_ms=result.runtime_ms or elapsed_ms,
+                            expanded=result.expanded,
+                            evaluations=result.evaluations,
+                            path_len=result.path_len,
+                            run=run,
+                            seed=seed,
+                            valid=valid,
+                            timeout=False,
+                            los_calls=int(result.extra.get("los_calls", 0)),
+                            extra=extra,
                         )
                     )
 
     if config.output:
         write_csv(records, config.output)
+        write_env(config.output.parent / "env.json", config.env or collect_environment(), config)
     return records
-
-
-def _find_astar(algorithms: Iterable[SearchAlgorithm]) -> SearchAlgorithm | None:
-    for algo in algorithms:
-        if algo.name == "astar":
-            return algo
-    return None
 
 
 def write_csv(records: Sequence[BenchmarkRecord], path: str | Path) -> None:
@@ -105,18 +276,95 @@ def write_csv(records: Sequence[BenchmarkRecord], path: str | Path) -> None:
         writer.writerows(rows)
 
 
-def summarize(records: Sequence[BenchmarkRecord]) -> dict[str, dict[str, float]]:
-    """Aggregate per algorithm: success rate, median runtime, median gap."""
-    out: dict[str, dict[str, float]] = {}
-    for algo in {r.algorithm for r in records}:
-        rs = [r for r in records if r.algorithm == algo]
+def summarize(
+    records: Sequence[BenchmarkRecord],
+    *,
+    group_by: str | None = None,
+) -> dict:
+    """Aggregate success/runtime/gap/expanded.
+
+    ``group_by``:
+        None or "algo"  -> key is the algorithm name
+        "family"        -> key is (algorithm, "room"|"maze")
+        "map"           -> key is (algorithm, map_name)
+    """
+    groups: dict = {}
+    for r in records:
+        if group_by == "family":
+            key = (r.algorithm, r.family or map_family(r.map_name))
+        elif group_by == "map":
+            key = (r.algorithm, r.map_name)
+        else:
+            key = r.algorithm
+        groups.setdefault(key, []).append(r)
+
+    out: dict = {}
+    for key, rs in groups.items():
         ok = [r for r in rs if r.success]
-        out[algo] = {
+        out[key] = {
             "n": len(rs),
             "success_rate": 100.0 * len(ok) / len(rs) if rs else 0.0,
-            "median_runtime_ms": statistics.median([r.runtime_ms for r in rs]) if rs else 0.0,
-            "median_cost": statistics.median([r.cost for r in ok]) if ok else float("nan"),
-            "median_gap": statistics.median([r.gap for r in ok if r.gap == r.gap]) if ok else float("nan"),
-            "median_expanded": statistics.median([r.expanded for r in rs]) if rs else 0.0,
+            "timeout_rate": 100.0 * sum(1 for r in rs if r.timeout) / len(rs) if rs else 0.0,
+            "median_runtime_ms": _median([r.runtime_ms for r in rs]),
+            "median_cost": _median([r.cost for r in ok]),
+            "median_gap": _median([r.gap for r in ok]),
+            "median_expanded": _median([r.expanded for r in rs]),
         }
     return out
+
+
+def collect_environment() -> dict:
+    """Hardware/software snapshot for the report (README section 9.7)."""
+    env = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "processor": platform.processor(),
+        "cpu_count": os.cpu_count(),
+        "cwd": str(Path.cwd()),
+    }
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as fh:
+            first = fh.readline()
+        env["ram_gb"] = round(int(first.split()[1]) / 1024 / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        cpuinfo = Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore")
+        for line in cpuinfo.splitlines():
+            if line.lower().startswith("model name"):
+                env["cpu_model"] = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        env["git_commit"] = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"],
+            cwd=ROOT,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        env["git_commit"] = None
+    return env
+
+
+def write_env(path: str | Path, env: dict, config: BenchmarkConfig) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = dict(env)
+    payload["benchmark"] = {
+        "scenarios": len(config.scenarios),
+        "runs": config.runs,
+        "time_budget_ms": config.time_budget_ms,
+        "algorithms": [
+            {
+                "name": a.name,
+                "stochastic": a.stochastic,
+                "params": repr(getattr(a, "params", None)),
+            }
+            for a in config.algorithms
+        ],
+    }
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")

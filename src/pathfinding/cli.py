@@ -110,14 +110,43 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _load_bench_scenarios(args, data_dir: Path):
+    """Return (scenarios, map_dir) for --scen, --split tune, or all test files."""
+    if args.scen:
+        scenarios = []
+        for name in args.scen:
+            path = Path(name)
+            if not path.is_file():
+                path = data_dir / name
+            scenarios.extend(load_scenarios(path))
+        return scenarios, data_dir
+
+    if args.split == "tune":
+        tune_dir = data_dir / "tune_data" if (data_dir / "tune_data").is_dir() else data_dir
+        scen_path = tune_dir / "sample.scen"
+        if not scen_path.is_file():
+            print(f"[error] tune sample not found: {scen_path}", file=sys.stderr)
+            return None, None
+        return load_scenarios(scen_path), tune_dir
+
+    scenarios = []
+    for path in _iter_scen_files(data_dir):
+        scenarios.extend(load_scenarios(path))
+    return scenarios, data_dir
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
-    from pathfinding.algorithms import AStar, ThetaStar
-    from pathfinding.benchmark import BenchmarkConfig, benchmark, summarize, write_csv
+    from pathfinding.algorithms import AStar, AntColony, ThetaStar
+    from pathfinding.algorithms.aco import ACParams
+    from pathfinding.benchmark import BenchmarkConfig, benchmark, summarize
 
     data_dir = Path(args.data_dir)
-    scenarios = []
-    for name in args.scen or [p.name for p in _iter_scen_files(data_dir)]:
-        scenarios.extend(load_scenarios(data_dir / name))
+    scenarios, map_dir = _load_bench_scenarios(args, data_dir)
+    if scenarios is None:
+        return 2
+    if not scenarios:
+        print(f"[error] no scenarios under {map_dir}", file=sys.stderr)
+        return 2
 
     algs = []
     for name in args.algo:
@@ -125,33 +154,45 @@ def cmd_bench(args: argparse.Namespace) -> int:
             algs.append(AStar())
         elif name == "thetastar":
             algs.append(ThetaStar())
+        elif name == "aco":
+            algs.append(AntColony(ACParams(time_budget_ms=args.time_budget_ms)))
         else:
             algs.append(make_algorithm(name))
 
     try:
         records = benchmark(
             BenchmarkConfig(
-                scenarios=scenarios, map_dir=data_dir, algorithms=algs, runs=args.runs
+                scenarios=scenarios,
+                map_dir=map_dir,
+                algorithms=algs,
+                runs=args.runs,
+                output=Path(args.out) if args.out else None,
+                time_budget_ms=args.time_budget_ms,
             )
         )
     except NotImplementedError as exc:
         print(f"[SKELETON] benchmark not available yet: {exc}")
         return 3
 
-    stats = summarize(records)
+    stats = summarize(records, group_by=args.group_by)
     print(
-        f"{'algo':12s} {'n':>6s} {'success%':>9s} {'med_t(ms)':>10s} "
-        f"{'med_gap':>9s} {'med_exp':>9s}"
+        f"{'algo':12s} {'group':10s} {'n':>5s} {'succ%':>7s} "
+        f"{'med_t(ms)':>10s} {'med_gap':>9s} {'med_exp':>9s} {'to%':>6s}"
     )
-    for name, s in stats.items():
+    for key in sorted(stats, key=lambda k: str(k)):
+        s = stats[key]
+        if isinstance(key, tuple):
+            algo, group = key
+        else:
+            algo, group = key, "-"
         print(
-            f"{name:12s} {s['n']:6.0f} {s['success_rate']:9.2f} "
-            f"{s['median_runtime_ms']:10.3f} {s['median_gap']:9.4f} {s['median_expanded']:9.1f}"
+            f"{algo:12s} {group:10s} {s['n']:5.0f} {s['success_rate']:7.2f} "
+            f"{s['median_runtime_ms']:10.3f} {s['median_gap']:9.4f} "
+            f"{s['median_expanded']:9.1f} {s['timeout_rate']:6.1f}"
         )
+
     if args.out:
-        write_csv(records, args.out)
-        print(f"\nWritten: {args.out}")
-    print("\nNote: algorithm cores are still skeletons (not implemented).")
+        print(f"\nWritten: {args.out} (+ env.json)")
     return 0
 
 
@@ -185,9 +226,27 @@ def build_parser() -> argparse.ArgumentParser:
         "bench", parents=[common], help="benchmark several algorithms, write CSV"
     )
     p_bench.add_argument("--algo", nargs="+", required=True, choices=sorted(ALGORITHMS))
-    p_bench.add_argument("--scen", nargs="*", help=".scen filenames (default: all)")
-    p_bench.add_argument("--runs", type=int, default=1, help="runs per instance")
-    p_bench.add_argument("--out", help="output CSV path")
+    p_bench.add_argument("--scen", nargs="*", help=".scen filenames or paths (default: all)")
+    p_bench.add_argument("--runs", type=int, default=1, help="runs per instance (ACO: 30)")
+    p_bench.add_argument("--out", help="output CSV path (env.json is written next to it)")
+    p_bench.add_argument(
+        "--split",
+        choices=["test", "tune"],
+        default="test",
+        help="test = Data/*.scen; tune = Data/tune_data/sample.scen (ACO only)",
+    )
+    p_bench.add_argument(
+        "--group-by",
+        choices=["family", "map", "algo"],
+        default="family",
+        help="summary grouping (default: family)",
+    )
+    p_bench.add_argument(
+        "--time-budget-ms",
+        type=float,
+        default=None,
+        help="ACO soft budget per run; the harness also enforces +5s hard timeout",
+    )
     p_bench.set_defaults(func=cmd_bench)
 
     return parser
