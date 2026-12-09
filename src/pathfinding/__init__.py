@@ -1,13 +1,12 @@
-"""Project skeleton for grid pathfinding (Advanced Algorithms - Topic 4).
+"""Grid pathfinding project (Advanced Algorithms - Topic 4).
 
 Benchmarked algorithms:
-    - A*       (8-connected, octile, no corner cutting)
-    - Theta*   (any-angle, Line-of-Sight via supercover)
-    - JPS      (Jump Point Search)
-    - ACO      (Ant Colony Optimization)
+    - A*       (8-connected, octile, no corner cutting)      implemented
+    - Theta*   (any-angle, Line-of-Sight via supercover)     implemented
+    - JPS      (Jump Point Search)                           skeleton
+    - ACO      (Ant Colony Optimization)                     skeleton
 
-Status: SKELETON. Data loading, movement model, heuristics and interfaces are
-ready; the search core is not implemented yet.
+Status: A* and Theta* are implemented; JPS and ACO are still skeletons.
 """
 
 from pathfinding.grid import Grid, load_movingai_map

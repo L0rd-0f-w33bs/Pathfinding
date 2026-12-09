@@ -22,7 +22,9 @@ import signal
 import statistics
 import subprocess
 import sys
+import threading
 import time
+import _thread
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -57,21 +59,50 @@ class _TimeoutError(TimeoutError):
 
 @contextmanager
 def time_limit(seconds: float | None):
-    """Raise ``_TimeoutError`` after ``seconds`` (POSIX only)."""
-    if seconds is None or seconds <= 0 or not hasattr(signal, "SIGALRM"):
+    """Raise ``_TimeoutError`` after ``seconds``.
+
+    POSIX uses ``SIGALRM``. On platforms without it (Windows) a watchdog
+    thread calls ``_thread.interrupt_main``; this interrupts pure-Python
+    search loops and the resulting ``KeyboardInterrupt`` is converted to
+    ``_TimeoutError``. A user Ctrl-C is re-raised unchanged.
+    """
+    if seconds is None or seconds <= 0:
         yield
         return
 
-    def _handler(_signum, _frame):
-        raise _TimeoutError(f"benchmark hard timeout after {seconds:.3f}s")
+    if hasattr(signal, "SIGALRM"):
+        def _handler(_signum, _frame):
+            raise _TimeoutError(f"benchmark hard timeout after {seconds:.3f}s")
 
-    old = signal.signal(signal.SIGALRM, _handler)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+        old = signal.signal(signal.SIGALRM, _handler)
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        try:
+            yield
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0.0)
+            signal.signal(signal.SIGALRM, old)
+        return
+
+    expired = False
+
+    def _interrupt():
+        nonlocal expired
+        expired = True
+        _thread.interrupt_main()
+
+    watchdog = threading.Timer(seconds, _interrupt)
+    watchdog.daemon = True
+    watchdog.start()
     try:
         yield
+    except KeyboardInterrupt as exc:
+        if expired:
+            raise _TimeoutError(
+                f"benchmark hard timeout after {seconds:.3f}s"
+            ) from exc
+        raise
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0.0)
-        signal.signal(signal.SIGALRM, old)
+        watchdog.cancel()
 
 
 def map_family(name: str) -> str:

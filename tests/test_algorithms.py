@@ -1,7 +1,7 @@
 """Algorithm interface tests.
 
-When the cores are implemented, remove the ``@unittest.skip`` on
-``TestSearchBehavior`` and update the expected values.
+A* behaviour is active. Theta*, JPS and ACO behaviour tests stay skipped
+until their remaining test work is completed.
 """
 
 from __future__ import annotations
@@ -78,26 +78,7 @@ class TestInterface(unittest.TestCase):
 
 @unittest.skip(CORE_STATUS)
 class TestSearchBehavior(unittest.TestCase):
-    def test_astar_straight(self):
-        res = AStar().solve(OPEN, (0, 0), (3, 0))
-        self.assertTrue(res.success)
-        self.assertAlmostEqual(res.cost, 3.0)
-
-    def test_astar_start_equals_goal(self):
-        res = AStar().solve(OPEN, (1, 1), (1, 1))
-        self.assertTrue(res.success)
-        self.assertEqual(res.cost, 0.0)
-        self.assertEqual(res.path, [(1, 1)])
-
-    def test_astar_matches_movingai_optimum(self):
-        from pathfinding.scenario import load_scenarios
-        from pathfinding.grid import load_movingai_map
-
-        grid = load_movingai_map(DATA_DIR / "8room_000.map")
-        for sc in load_scenarios(DATA_DIR / "8room_000.map.scen"):
-            res = AStar().solve(grid, sc.start, sc.goal)
-            self.assertTrue(res.success)
-            self.assertAlmostEqual(res.cost, sc.optimal_distance, places=5)
+    """Behaviour tests for algorithms that are still skeletons."""
 
     def test_theta_star_not_worse_than_astar(self):
         from pathfinding.scenario import load_scenarios
@@ -119,6 +100,29 @@ class TestSearchBehavior(unittest.TestCase):
         self.assertTrue(res.success)
         self.assertEqual(res.path[0], (0, 0))
         self.assertEqual(res.path[-1], (3, 2))
+
+
+class TestAStarBehavior(unittest.TestCase):
+    def test_astar_straight(self):
+        res = AStar().solve(OPEN, (0, 0), (3, 0))
+        self.assertTrue(res.success)
+        self.assertAlmostEqual(res.cost, 3.0)
+
+    def test_astar_start_equals_goal(self):
+        res = AStar().solve(OPEN, (1, 1), (1, 1))
+        self.assertTrue(res.success)
+        self.assertEqual(res.cost, 0.0)
+        self.assertEqual(res.path, [(1, 1)])
+
+    def test_astar_matches_movingai_optimum(self):
+        from pathfinding.scenario import load_scenarios
+        from pathfinding.grid import load_movingai_map
+
+        grid = load_movingai_map(DATA_DIR / "8room_000.map")
+        for sc in load_scenarios(DATA_DIR / "8room_000.map.scen"):
+            res = AStar().solve(grid, sc.start, sc.goal)
+            self.assertTrue(res.success)
+            self.assertAlmostEqual(res.cost, sc.optimal_distance, places=5)
 
 
 if __name__ == "__main__":
