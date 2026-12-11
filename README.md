@@ -14,8 +14,9 @@ This document is the **single source of truth** for the project: problem model, 
 | Problem model, movement model, corner-cutting policy | Done |
 | MovingAI data loading (`.map` / `.scen`) with validation | Done |
 | Package skeleton, CLI, benchmark runner, metrics | Done |
-| **A\*, JPS, ACO (core search)** | **Skeleton - not implemented** (`NotImplementedError`); **Theta\* done** |
-| Infrastructure unit tests | 64 tests (58 pass, 6 skip) |
+| **A\*, JPS (core search)** | **Skeleton - not implemented** (`NotImplementedError`) |
+| **Theta\*, ACO (core search)** | **Done** (ACO: member C, week 5) |
+| Infrastructure unit tests | 108 tests (6 skip); 1 Windows-only failure in `test_time_limit_raises` (POSIX `SIGALRM`) |
 | Experiments, report, video | Not started |
 
 Quick check:
@@ -234,8 +235,9 @@ Pathfinding/
 | `cli.py` | `verify` (works), `run`, `bench` | result reading once the core lands |
 | `astar.py` | structure, parameters, heuristic | `solve` |
 | `theta_star.py` | Theta* search, supercover LOS, path + stats | — |
+| `aco.py` | full ACO: roulette selection, cycle prevention, dead ends, sparse pheromone, lazy evaporation, seeds, time budget | — |
+| `aco_informed.py` | informed/hybrid ACO variant (extension, not in `ALGORITHMS`) | — |
 | `jps.py` | structure, parameters | `solve`, `_jump`, `_pruned_successors` |
-| `aco.py` | `ACParams` + validation | `solve`, `_construct_path`, `_select_next`, `_evaporate`, `_deposit` |
 
 **Contract for the empty parts** (must not change during implementation):
 
@@ -354,6 +356,13 @@ return best
 - **There is no `nodes expanded`** — report `n/a` and never compare it directly with A\*.
 
 **Analysis required:** `O(n_ants · L)` cost per iteration; what convergence means (best cost versus iterations, median ± IQR over 30 seeds); **No Free Lunch** implies per-family conclusions; sensitivity to `(alpha, beta, rho, n_ants)`; ablation must justify the chosen parameters rather than "picking what looks good".
+
+**Implementation status (member C, week 5).** `AntColony` implements the model above in full (roulette selection, cycle prevention, dead ends, seed handling, `time_budget_ms`, `evaluations`/`constructions` counters, sparse pheromone with lazy evaporation). Two consequences are worth knowing before reading the ACO numbers:
+
+1. **The heuristic of this model is scale-dependent.** `eta = 1/(1+d)` with `d` in the hundreds gives neighbouring cells weights that differ by `O(1/d)` (≈0.2 % at `d = 500`), so before a first solution exists the colony behaves as a random walk. On the project data it therefore succeeds only on short scenarios; the measured numbers belong to the ACO worklog kept with the report (deliberately not committed to this repository).
+2. **A cost-to-go heuristic is available without touching the colony.** `InformedAntColony` (`src/pathfinding/algorithms/aco_informed.py`, **not** registered in `ALGORITHMS`) replaces only `_eta` with the excess-cost form `eta = 1/(1 + c(i,j) + h(j) - h(i))`, where `h` is either the octile distance (`potential="octile"`) or the exact cost-to-go (`potential="dijkstra"`, one Dijkstra per scenario, cached across seeds). This is the "hybrid A\*-ACO" extension from §1 and is the variant that produces reportable ACO gaps.
+
+The runner for the ACO experiments is `scripts/aco_experiments.py` (`main`, `sweep`, `curves`).
 
 ---
 
