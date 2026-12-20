@@ -18,7 +18,9 @@ Examples
     PYTHONPATH=src python scripts/aco_experiments.py curves \\
         --map 16room_000 --scenario 0 --runs 10 --budget-ms 500
 
-The scripts never modify ``Data/``; the TUNE split is ``Data/tune_data``.
+The scripts never modify ``Data/``; the TUNE split is
+``Data/tune_data/sample.scen`` (the full tune maps/scenario files in that
+folder are the source pool, not the split).
 ``main`` goes through ``pathfinding.benchmark`` so every path is re-validated
 independently and the CSV/env.json format matches the other algorithms.
 """
@@ -79,9 +81,17 @@ def _load_scenarios(maps, split):
     """Return scenarios for the requested maps, honouring the TUNE split."""
     folder = DATA / "tune_data" if split == "tune" else DATA
     wanted = set(maps) if maps else None
-    scenarios = []
-    for scen_path in sorted(folder.glob("*.scen")):
-        scenarios.extend(load_scenarios(scen_path))
+    if split == "tune":
+        # The TUNE split is the seeded sample, not every source file in the
+        # tune_data folder (which still contains the full scenario pools).
+        sample = folder / "sample.scen"
+        if not sample.is_file():
+            return [], folder
+        scenarios = load_scenarios(sample)
+    else:
+        scenarios = []
+        for scen_path in sorted(folder.glob("*.scen")):
+            scenarios.extend(load_scenarios(scen_path))
     if wanted:
         scenarios = [s for s in scenarios if Path(s.map_name).stem in wanted]
     return scenarios, folder
