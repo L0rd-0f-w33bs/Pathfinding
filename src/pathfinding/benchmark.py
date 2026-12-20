@@ -110,6 +110,15 @@ def map_family(name: str) -> str:
     return "maze" if "maze" in name.lower() else "room"
 
 
+def _reports_expanded(algorithm: str) -> bool:
+    """Whether ``algorithm`` has a meaningful node-expansion metric.
+
+    ACO variants report "n/a" (README sections 7.4 and 8); A*/Theta*/JPS report
+    the number of popped-and-expanded nodes.
+    """
+    return not algorithm.startswith("aco")
+
+
 def _median(values: Sequence[float]) -> float:
     vals = [v for v in values if v == v]  # drop NaN
     return statistics.median(vals) if vals else _NAN
@@ -149,7 +158,7 @@ def _record(
     reference: float,
     gap: float,
     runtime_ms: float,
-    expanded: int,
+    expanded: int | None,
     evaluations: int,
     path_len: int,
     run: int,
@@ -222,6 +231,7 @@ def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
                     elapsed_ms = (time.perf_counter() - started) * 1000.0
 
                     if timed_out or result is None:
+                        expanded = 0 if _reports_expanded(algo.name) else None
                         records.append(
                             _record(
                                 algorithm=algo.name,
@@ -231,7 +241,7 @@ def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
                                 reference=reference,
                                 gap=_NAN,
                                 runtime_ms=elapsed_ms,
-                                expanded=0,
+                                expanded=expanded,
                                 evaluations=0,
                                 path_len=0,
                                 run=run,
@@ -267,6 +277,7 @@ def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
                         "reference_source": reference_source,
                         "valid_reason": reason if not valid else "",
                     }
+                    expanded = result.expanded if _reports_expanded(name) else None
                     records.append(
                         _record(
                             algorithm=name,
@@ -276,7 +287,7 @@ def benchmark(config: BenchmarkConfig) -> list[BenchmarkRecord]:
                             reference=reference,
                             gap=gap,
                             runtime_ms=result.runtime_ms or elapsed_ms,
-                            expanded=result.expanded,
+                            expanded=expanded,
                             evaluations=result.evaluations,
                             path_len=result.path_len,
                             run=run,
@@ -318,6 +329,9 @@ def summarize(
         None or "algo"  -> key is the algorithm name
         "family"        -> key is (algorithm, "room"|"maze")
         "map"           -> key is (algorithm, map_name)
+
+    ``median_expanded`` is ``None`` (reported as "n/a") for ACO variants,
+    which have no node-expansion metric.
     """
     groups: dict = {}
     for r in records:
@@ -332,6 +346,7 @@ def summarize(
     out: dict = {}
     for key, rs in groups.items():
         ok = [r for r in rs if r.success]
+        expanded_values = [r.expanded for r in rs if r.expanded is not None]
         out[key] = {
             "n": len(rs),
             "success_rate": 100.0 * len(ok) / len(rs) if rs else 0.0,
@@ -339,7 +354,9 @@ def summarize(
             "median_runtime_ms": _median([r.runtime_ms for r in rs]),
             "median_cost": _median([r.cost for r in ok]),
             "median_gap": _median([r.gap for r in ok]),
-            "median_expanded": _median([r.expanded for r in rs]),
+            "median_expanded": (
+                _median(expanded_values) if expanded_values else None
+            ),
         }
     return out
 

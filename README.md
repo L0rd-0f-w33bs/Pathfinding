@@ -13,11 +13,12 @@ This document is the **single source of truth** for the project: problem model, 
 |---|---|
 | Problem model, movement model, corner-cutting policy | Done |
 | MovingAI data loading (`.map` / `.scen`) with validation | Done |
-| Package skeleton, CLI, benchmark runner, metrics | Done |
-| **A\*, JPS (core search)** | **Skeleton - not implemented** (`NotImplementedError`) |
-| **Theta\*, ACO (core search)** | **Done** (ACO: member C, week 5) |
-| Infrastructure unit tests | 108 tests (6 skip); 1 Windows-only failure in `test_time_limit_raises` (POSIX `SIGALRM`) |
-| Experiments, report, video | Not started |
+| Package, CLI, benchmark runner, metrics | Done |
+| **A\*, Theta\*, JPS, ACO (core search)** | **Done** (A\*/JPS match the `.scen` optimum on 70/70 scenarios) |
+| Informed ACO extension | Done (`InformedAntColony`, not in `ALGORITHMS`) |
+| Unit tests | 145 tests (all active, including the full 70-scenario optimality checks) |
+| Experiment scripts (JPS vs A\*, ACO main/sweep/curves) | Done |
+| Full benchmark results, figures, report, video | Main benchmark run done (`results/final/main.csv`); figures, report, video pending |
 
 Quick check:
 
@@ -167,7 +168,7 @@ A\* was run with 8-connectivity, diagonal `√2`, **no corner cutting**, and com
 - 70/70 start/goal cells are free.
 - Every distance decomposes as `a + b·√2` with integer `a, b`, confirming the diagonal cost is `√2` (not 1.0).
 
-Re-check any time with the `test_astar_matches_movingai_optimum` test (currently skipped, enable it once the core exists).
+Re-check any time with `tests/test_astar_properties.py::TestMovingAIOptimum::test_all_70_scenarios_match_optimal_distance` (runs by default).
 
 ### 4.4. Data caveats
 
@@ -193,7 +194,11 @@ Pathfinding/
 │   ├── *.scen                    # 10 scenario/file
 │   └── original_full/*.scen.bak  # full dataset (not committed)
 ├── scripts/
-│   └── make_sample_scen.py       # seeded .scen reduction
+│   ├── make_sample_scen.py       # seeded .scen reduction
+│   ├── jps_experiments.py        # JPS vs A* tables, statistics, ablations
+│   └── aco_experiments.py        # ACO main/sweep/curves
+├── docs/
+│   └── jps_analysis.md           # JPS pruning/optimality analysis
 ├── src/pathfinding/
 │   ├── grid.py                   # Grid, parse/load .map, neighbors
 │   ├── scenario.py               # Scenario, parse/load .scen, validate
@@ -205,11 +210,12 @@ Pathfinding/
 │   ├── cli.py                    # verify | run | bench
 │   └── algorithms/
 │       ├── base.py               # SearchAlgorithm, SearchResult, Timer
-│       ├── astar.py              # A*            (TODO core)
-│       ├── theta_star.py         # Theta*
-│       ├── jps.py                # JPS           (TODO core)
-│       └── aco.py                # ACO + ACParams(TODO core)
-└── tests/                        # unittest, runs without installation
+│       ├── astar.py              # A*
+│       ├── theta_star.py         # Theta* + any-angle parent updates
+│       ├── jps.py                # JPS + pruning/jump rules
+│       ├── aco.py                # ACO + ACParams
+│       └── aco_informed.py       # informed/hybrid ACO extension
+└── tests/                        # unittest, runs without installation (see §10.2)
 ```
 
 **Design principles:**
@@ -223,7 +229,7 @@ Pathfinding/
 
 ## 6. Implementation status
 
-| Module | Implemented | Still empty (TODO) |
+| Module | Implemented | Notes |
 |---|---|---|
 | `grid.py` | parse `.map`, validation, `is_walkable`, `neighbors` (corner-cutting toggle), ASCII debug | — |
 | `scenario.py` | parse `.scen`, validate endpoints/size, `key`, `index` | — |
@@ -232,14 +238,14 @@ Pathfinding/
 | `los.py` | `supercover_cells`, `has_line_of_sight`, `_bresenham_los` (ablation), LOS rules + warnings | — |
 | `metrics.py` | gap, success rate, median/IQR, `BenchmarkRecord` | — |
 | `benchmark.py` | runner, A\* baseline, CSV, `summarize` | — |
-| `cli.py` | `verify` (works), `run`, `bench` | result reading once the core lands |
-| `astar.py` | structure, parameters, heuristic | `solve` |
+| `cli.py` | `verify`, `run`, `bench` | — |
+| `astar.py` | full A* (octile, tie-break, metrics) | — |
 | `theta_star.py` | Theta* search, supercover LOS, path + stats | — |
 | `aco.py` | full ACO: roulette selection, cycle prevention, dead ends, sparse pheromone, lazy evaporation, seeds, time budget | — |
 | `aco_informed.py` | informed/hybrid ACO variant (extension, not in `ALGORITHMS`) | — |
-| `jps.py` | structure, parameters | `solve`, `_jump`, `_pruned_successors` |
+| `jps.py` | full JPS: pruning rules, `_jump`, optional jump cache | — |
 
-**Contract for the empty parts** (must not change during implementation):
+**Shared contract** (kept by all implementations):
 
 1. Return `success=False` instead of raising when no path exists.
 2. Return `cost`/`path` only when the path is **legal** under §3 (validated step by step).
@@ -302,6 +308,11 @@ while open:
 4. If the segment only crosses the junction of **four free cells**, LOS is **valid**.
 
 > **Implementation warning:** writing "touching any cell corner means invalid" would **reject every unit diagonal step** (a diagonal always crosses the junction of four cells); Theta\* would degrade to 4-connected and lose any-angle behaviour entirely. The check must be whether that corner belongs to an *obstacle* cell, not whether a corner exists.
+
+> **Implementation note:** the heuristic is fixed to Euclidean, which is
+> admissible in the any-angle search space. `ThetaStar` intentionally accepts
+> no `heuristic=` override: grid heuristics such as octile can overestimate an
+> any-angle path.
 
 **Analysis required:**
 
@@ -422,7 +433,7 @@ Notes on the gap:
 
 ```bash
 python -m unittest discover -s tests -t . -v
-# 61 tests, 46 pass, 15 skipped (core not implemented)
+# 145 tests, all pass (includes the full 70-scenario checks)
 ```
 
 | File | Coverage |
@@ -430,11 +441,18 @@ python -m unittest discover -s tests -t . -v
 | `tests/test_grid.py` | parsing, walkability, corner-cutting toggle, real map |
 | `tests/test_scenario.py` | 9-column parsing, key/index, 10 scenarios per file, free endpoints |
 | `tests/test_movement.py` | orthogonal/diagonal costs, octile/euclidean heuristics |
-| `tests/test_los.py` | interface + LOS cases (skipped until the core lands) |
-| `tests/test_algorithms.py` | registry, parameters, `reconstruct_path`, behaviour (skipped until the core lands) |
-| `tests/test_metrics.py` | gap, median/IQR, CSV |
+| `tests/test_los.py` | interface, supercover cells, LOS corner cases |
+| `tests/test_algorithms.py` | registry, parameters, `reconstruct_path`, behaviour for A*/Theta*/JPS/ACO (incl. Theta* no-corner-cutting) |
+| `tests/test_astar_properties.py` | heuristics, optimality vs Dijkstra, 70/70 MovingAI optimum, metrics |
+| `tests/test_jps.py` | pruning rules, jump rules, optimality vs Dijkstra/A*, 70/70 MovingAI optimum |
+| `tests/test_aco.py` | path contract, seeds, budget, informed variant |
+| `tests/test_harness.py` | runs/seeds/CSV/validation/timeouts/summaries |
+| `tests/test_metrics.py` | gap, median/IQR, CSV, ACO `expanded = n/a` |
+| `tests/test_stats.py` | Wilcoxon signed-rank, Mann-Whitney U |
+| `tests/test_validation.py` | grid-path and any-angle path validation |
 
-When implementing the core: remove `@unittest.skip` from `TestSearchBehavior` and `TestLOS*`, keeping the assertions already written.
+The full 70-scenario MovingAI checks in `test_astar_properties.py` and
+`test_jps.py` run by default; they add about a minute to the suite.
 
 ---
 
@@ -446,11 +464,11 @@ When implementing the core: remove `@unittest.skip` from `TestSearchBehavior` an
 - **No third-party libraries** are needed to run or grade the project: all code is stdlib.
 - **`tasks.py`** is the primary runner (Python only). `make` is an optional wrapper when available.
 
-### 11.2. Quickstart (3 commands, ~5 seconds)
+### 11.2. Quickstart (3 commands, ~1.5 minutes)
 
 ```bash
 git clone <repo-url> && cd Pathfinding
-python3 tasks.py test     # 61 tests: 46 pass, 15 skip (core not implemented)
+python3 tasks.py test     # 145 tests, all pass (includes 70-scenario checks)
 python3 tasks.py verify   # 70 scenarios / 7 maps valid
 ```
 
@@ -498,7 +516,7 @@ pathfinding bench --algo astar thetastar --runs 1 --out results/baseline.csv
 
 ```
 $ python3 tasks.py test
-Ran 61 tests ... OK (skipped=15)
+Ran 145 tests ... OK
 
 $ python3 tasks.py verify
 scenario file                   scen        map   dup buckets  check
@@ -510,19 +528,50 @@ Total scenarios: 70 | maps: 7 | sizes: 512x512
 All scenarios valid (endpoints walkable, sizes match maps).
 ```
 
-`tasks.py run` / `tasks.py bench` currently stop with `[SKELETON] ...` and exit code 3 until the core is implemented (weeks 4-5).
+All four algorithms are implemented, so `tasks.py run` / `tasks.py bench` execute normally.
 
 ### 11.7. Reproducing the reported results
 
 Every table/figure in the report must be regenerable with **one command** and a fixed seed:
 
 ```bash
-python3 tasks.py bench --algos astar thetastar jps aco --runs 30 --out results/main.csv
+PYTHONPATH=src python3 -m pathfinding.cli bench \
+  --algo astar thetastar jps aco --runs 30 --time-budget-ms 500 \
+  --group-by family --out results/main.csv
 ```
 
 - `RUNS=30` applies to ACO only; A*/Theta*/JPS run once (the runner separates `runs`).
+- ACO needs a time budget on the 512×512 maps; the command above uses 500 ms per ACO run. `tasks.py bench` does not expose `--time-budget-ms`, so use the CLI command above for the full run.
+- ACO has no node-expansion metric: the per-run CSV leaves `expanded` empty and the summary prints `n/a`.
+- ACO variants (naive vs informed) have their own runner: `PYTHONPATH=src python3 scripts/aco_experiments.py main --algos aco aco-informed-dijkstra --runs 30 --budget-ms 500`.
+- JPS/A* per-map tables, statistics and ablations: `PYTHONPATH=src python3 scripts/jps_experiments.py`.
 - Output lands in `results/` (gitignored) — **commit the CSV used for the figures** into `results/final/` if you want the plots to be verifiable.
 - Reproduce the scenario set with: `python scripts/make_sample_scen.py --data-dir Data --count 10 --dry-run`.
+
+#### 11.7.1. Main benchmark snapshot (2026-12-21)
+
+The main benchmark was run with the command above on all 70 TEST scenarios:
+Python 3.14.4, WSL2/Linux, AMD Ryzen 7 8745H (8 CPUs, 11.7 GB RAM),
+ACO `n_ants=30, beta=2.5, max_iterations=200, time_budget_ms=500`.
+It produced 2310 rows (70 scenarios × [3 deterministic + 30 ACO seeds]),
+with no invalid path and no timeout. The CSV from this run is stored at
+`results/final/main.csv` (kept out of this commit until the full experiment
+set is final); the environment snapshot from that run is `results/env.json`.
+
+| Algorithm | Family | N | Success | Median time (ms) | Median gap | Median expanded |
+|---|---|---:|---:|---:|---:|---:|
+| A* | room | 40 | 100% | 525.0 | 0.0000 | 36,722.0 |
+| A* | maze | 30 | 100% | 969.6 | 0.0000 | 92,428.5 |
+| Theta* | room | 40 | 100% | 2325.8 | -0.0470 | 37,014.0 |
+| Theta* | maze | 30 | 100% | 5330.7 | -0.0347 | 92,375.5 |
+| JPS | room | 40 | 100% | 31.6 | 0.0000 | 301.5 |
+| JPS | maze | 30 | 100% | 49.8 | 0.0000 | 1010.0 |
+| ACO (naive) | room | 1200 | 2.5% | 500.5 | 0.0994* | n/a |
+| ACO (naive) | maze | 900 | 0% | 500.3 | n/a | n/a |
+
+\* ACO gap is the median over successful runs only. Naive ACO solved
+30/2100 runs (1.4%) overall; the informed variant is the one intended for
+reportable ACO gaps (README §7.4).
 
 ### 11.8. API
 
@@ -548,8 +597,6 @@ print(res.success, res.cost, res.path_len, res.expanded, res.runtime_ms)
 | `ModuleNotFoundError: pathfinding` | `PYTHONPATH` not set | use `python3 tasks.py ...` or `PYTHONPATH=src python -m ...` |
 | `Can Python >= 3.10` | outdated Python | create a venv with 3.10+ |
 | `verify` reports a size mismatch | `.scen` does not match `.map` | check filenames and the `Data/` directory |
-| `[SKELETON]` exit 3 | core not implemented | expected, see §6 |
-| 15 tests skipped | waiting for the core | remove `@unittest.skip` once implemented (§10.2) |
 
 ---
 
@@ -621,4 +668,4 @@ Individual grade = team grade × coefficient (0-1) based on contribution percent
 
 ---
 
-*Last updated: week 2 — code skeleton complete, core implementation scheduled for weeks 3-5.*
+*Last updated: all four algorithms implemented and tested; main benchmark run completed; figures and report next.*

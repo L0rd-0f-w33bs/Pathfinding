@@ -59,12 +59,15 @@ class ThetaStar(SearchAlgorithm):
     def __init__(
         self,
         *,
-        heuristic: str = "euclidean",
         los_strategy: str = "supercover",
         allow_corner_cutting: bool = False,
     ) -> None:
         super().__init__(allow_corner_cutting=allow_corner_cutting)
-        self.heuristic_name = heuristic
+        # Theta* is defined in the any-angle search space, where the straight-
+        # line (Euclidean) distance is the admissible lower bound on path
+        # cost. Grid heuristics such as octile can overestimate an any-angle
+        # path, so this algorithm intentionally has no heuristic override.
+        self.heuristic_name = "euclidean"
         self.heuristic = euclidean
         self.los: Callable = make_los_checker(los_strategy)
 

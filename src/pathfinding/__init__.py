@@ -3,10 +3,12 @@
 Benchmarked algorithms:
     - A*       (8-connected, octile, no corner cutting)      implemented
     - Theta*   (any-angle, Line-of-Sight via supercover)     implemented
-    - JPS      (Jump Point Search)                           skeleton
-    - ACO      (Ant Colony Optimization)                     skeleton
+    - JPS      (Jump Point Search)                           implemented
+    - ACO      (Ant Colony Optimization)                     implemented
 
-Status: A* and Theta* are implemented; JPS and ACO are still skeletons.
+The optional hybrid ``InformedAntColony`` extension lives in
+``pathfinding.algorithms.aco_informed`` and is intentionally not registered in
+``ALGORITHMS`` (the project benchmarks four algorithms).
 """
 
 from pathfinding.grid import Grid, load_movingai_map

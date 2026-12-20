@@ -5,15 +5,14 @@ Covers Part 4 requirements:
     - iterative cardinal and diagonal jumping + jump cache isolation,
     - optimality equivalence with an independent Dijkstra baseline on random grids,
     - optimality trap counterexample requiring the forced diagonal neighbor,
-    - MovingAI benchmark verification (7 maps in default CI; all 70 scenarios
-      when ``PATHFINDING_SLOW_TESTS=1``).
+    - MovingAI benchmark verification on one scenario per map and on all 70
+      scenarios.
 """
 
 from __future__ import annotations
 
 import heapq
 import math
-import os
 import random
 import unittest
 
@@ -319,10 +318,6 @@ class TestJPSMovingAI(unittest.TestCase):
     def test_one_scenario_per_map(self):
         self.assertEqual(self._check_scenarios(per_file=1), 7)
 
-    @unittest.skipUnless(
-        os.environ.get("PATHFINDING_SLOW_TESTS"),
-        "set PATHFINDING_SLOW_TESTS=1 to check all 70 MovingAI scenarios",
-    )
     def test_all_70_scenarios_match_optimal_distance(self):
         self.assertEqual(self._check_scenarios(per_file=None), 70)
 

@@ -99,7 +99,7 @@ class TestPathContract(unittest.TestCase):
         ok, reason, cost = validate_grid_path(OPEN_8, res.path, (0, 0), (7, 7))
         self.assertTrue(ok, reason)
         self.assertAlmostEqual(res.cost, cost, places=9)
-        self.assertEqual(res.expanded, 0)  # ACO has no expanded nodes
+        self.assertIsNone(res.expanded)  # ACO reports expanded as n/a
         self.assertEqual(res.algorithm, "aco")
 
     def test_start_equals_goal(self):

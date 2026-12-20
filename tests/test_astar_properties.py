@@ -6,14 +6,13 @@ These tests support the A* analysis deliverables:
     - Manhattan inadmissible counterexample;
     - A* cost equals an independent Dijkstra baseline;
     - path/cost validation through the shared validator;
-    - one MovingAI scenario per map in CI, all 70 scenarios opt-in.
+    - MovingAI verification on one scenario per map and on all 70 scenarios.
 """
 
 from __future__ import annotations
 
 import heapq
 import math
-import os
 import random
 import unittest
 
@@ -241,10 +240,6 @@ class TestMovingAIOptimum(unittest.TestCase):
     def test_one_scenario_per_map(self):
         self.assertEqual(self._check_scenarios(per_file=1), 7)
 
-    @unittest.skipUnless(
-        os.environ.get("PATHFINDING_SLOW_TESTS"),
-        "set PATHFINDING_SLOW_TESTS=1 to check all 70 scenarios",
-    )
     def test_all_70_scenarios_match_optimal_distance(self):
         self.assertEqual(self._check_scenarios(per_file=None), 70)
 

@@ -130,6 +130,16 @@ class AntColony(SearchAlgorithm):
             allow_corner_cutting=self.allow_corner_cutting,
         )
 
+    def make_result(self, **kwargs) -> SearchResult:
+        """Build a result with ``expanded=None`` (ACO has no node-expansion metric).
+
+        README section 7.4: ACO reports "n/a" for nodes expanded, never 0,
+        so the value cannot be mistaken for a real count when compared with
+        A*/Theta*/JPS.
+        """
+        kwargs.setdefault("expanded", None)
+        return super().make_result(**kwargs)
+
     # ------------------------------------------------------------------ public
     def solve(self, grid, start: Point, goal: Point) -> SearchResult:
         """Run ACO and return the best path found.

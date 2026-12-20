@@ -162,8 +162,8 @@ def cmd_main(args) -> int:
          "med_ms", "med_evals", "timeout%"],
     )
     print(f"\nWritten: {out} (+ env.json)")
-    print("Note: gap reference is the .scen optimum (verified == A* on 70/70 "
-          "scenarios) until the A* core lands; see env.json/reference_source.")
+    print("Note: gap reference is the A* baseline (verified == .scen optimum "
+          "on 70/70 scenarios); see env.json/reference_source.")
     return 0
 
 

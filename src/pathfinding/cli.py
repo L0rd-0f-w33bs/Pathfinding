@@ -21,6 +21,17 @@ def _iter_scen_files(data_dir: Path):
     return sorted(p for p in data_dir.glob("*.scen"))
 
 
+def _fmt_expanded(value: int | None, width: int = 7) -> str:
+    """Format the expanded metric; ACO has no such metric (report n/a)."""
+    return f"{'n/a':>{width}s}" if value is None else f"{value:{width}d}"
+
+
+def _fmt_median_expanded(value: float | None) -> str:
+    if value is None:
+        return f"{'n/a':>9s}"
+    return f"{value:9.1f}"
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     """Check data integrity: maps, scenarios, endpoints, duplicate buckets."""
     data_dir = Path(args.data_dir)
@@ -100,12 +111,12 @@ def cmd_run(args: argparse.Namespace) -> int:
                 print(
                     f"  {sc.label:34s} cost={res.cost:10.5f}{ref} "
                     f"gap={gap:+.4f} t={res.runtime_ms:8.3f}ms "
-                    f"exp={res.expanded:7d} path={res.path_len}"
+                    f"exp={_fmt_expanded(res.expanded)} path={res.path_len}"
                 )
             else:
                 print(
                     f"  {sc.label:34s} FAILED{ref} t={res.runtime_ms:.3f}ms "
-                    f"exp={res.expanded}"
+                    f"exp={_fmt_expanded(res.expanded)}"
                 )
     return 0
 
@@ -188,7 +199,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
         print(
             f"{algo:12s} {group:10s} {s['n']:5.0f} {s['success_rate']:7.2f} "
             f"{s['median_runtime_ms']:10.3f} {s['median_gap']:9.4f} "
-            f"{s['median_expanded']:9.1f} {s['timeout_rate']:6.1f}"
+            f"{_fmt_median_expanded(s['median_expanded'])} {s['timeout_rate']:6.1f}"
         )
 
     if args.out:

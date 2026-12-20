@@ -1,7 +1,7 @@
-"""Algorithm interface tests.
+"""Algorithm interface and behaviour tests.
 
-A* behaviour is active. Theta*, JPS and ACO behaviour tests stay skipped
-until their remaining test work is completed.
+All four registered algorithms (A*, Theta*, JPS, ACO) are implemented, so the
+behaviour tests are active.
 """
 
 from __future__ import annotations
@@ -13,8 +13,6 @@ from tests import DATA_DIR
 from pathfinding.algorithms import ALGORITHMS, AStar, JPS, ThetaStar, AntColony, make_algorithm
 from pathfinding.algorithms.base import SearchAlgorithm, SearchResult, Timer
 from pathfinding.grid import parse_movingai_map
-
-CORE_STATUS = "core not implemented yet"
 
 OPEN = parse_movingai_map("type octile\nheight 3\nwidth 4\nmap\n....\n....\n....\n")
 
@@ -40,6 +38,12 @@ class TestInterface(unittest.TestCase):
         self.assertFalse(ThetaStar().stochastic)
         self.assertFalse(JPS().stochastic)
         self.assertTrue(AntColony().stochastic)
+
+    def test_theta_star_heuristic_is_fixed_to_euclidean(self):
+        theta = ThetaStar()
+        self.assertEqual(theta.heuristic_name, "euclidean")
+        with self.assertRaises(TypeError):
+            ThetaStar(heuristic="octile")
 
     def test_all_are_search_algorithms(self):
         for cls in ALGORITHMS.values():
@@ -76,9 +80,8 @@ class TestInterface(unittest.TestCase):
         self.assertTrue((DATA_DIR / "8room_000.map").is_file())
 
 
-@unittest.skip(CORE_STATUS)
 class TestSearchBehavior(unittest.TestCase):
-    """Behaviour tests for algorithms that are still skeletons."""
+    """Behaviour tests shared by the registered algorithms."""
 
     def test_theta_star_not_worse_than_astar(self):
         from pathfinding.scenario import load_scenarios
@@ -100,6 +103,22 @@ class TestSearchBehavior(unittest.TestCase):
         self.assertTrue(res.success)
         self.assertEqual(res.path[0], (0, 0))
         self.assertEqual(res.path[-1], (3, 2))
+
+    def test_theta_star_corner_cutting_is_forbidden(self):
+        """The 2x2 blocked corner must force the two-step legal route."""
+        from pathfinding.validation import validate_any_angle_path
+
+        grid = parse_movingai_map(
+            "type octile\nheight 2\nwidth 2\nmap\n"
+            "..\n"
+            "@.\n"
+        )
+        res = ThetaStar().solve(grid, (0, 0), (1, 1))
+        self.assertTrue(res.success)
+        self.assertAlmostEqual(res.cost, 2.0)
+        ok, reason, cost = validate_any_angle_path(grid, res.path, (0, 0), (1, 1))
+        self.assertTrue(ok, reason)
+        self.assertAlmostEqual(cost, 2.0)
 
 
 class TestAStarBehavior(unittest.TestCase):

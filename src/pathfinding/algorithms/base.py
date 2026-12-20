@@ -25,7 +25,9 @@ class SearchResult:
     success: bool
     path: list[Point] = field(default_factory=list)
     cost: float = float("inf")
-    expanded: int = 0
+    #: Nodes popped and expanded. ``None`` means the metric is not applicable
+    #: (for ACO there is no node-expansion counter; report "n/a").
+    expanded: int | None = 0
     generated: int = 0
     evaluations: int = 0
     runtime_ms: float = 0.0
@@ -76,7 +78,7 @@ class SearchAlgorithm(ABC):
         success: bool,
         path: Iterable[Point] = (),
         cost: float = float("inf"),
-        expanded: int = 0,
+        expanded: int | None = 0,
         generated: int = 0,
         evaluations: int = 0,
         runtime_ms: float = 0.0,

@@ -94,7 +94,7 @@ class BenchmarkRecord:
     reference_cost: float
     gap: float
     runtime_ms: float
-    expanded: int
+    expanded: int | None
     evaluations: int
     path_len: int
     family: str = ""
@@ -123,7 +123,7 @@ class BenchmarkRecord:
             "reference_cost": round(self.reference_cost, 6),
             "gap": round(self.gap, 6),
             "runtime_ms": round(self.runtime_ms, 4),
-            "expanded": self.expanded,
+            "expanded": "" if self.expanded is None else self.expanded,
             "evaluations": self.evaluations,
             "path_len": self.path_len,
             "run": self.run,

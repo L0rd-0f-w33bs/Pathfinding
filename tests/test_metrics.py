@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -71,6 +72,18 @@ class TestMetrics(unittest.TestCase):
             text = out.read_text(encoding="utf-8")
             self.assertTrue(text.startswith("algorithm,map,scenario_index"))
             self.assertEqual(len(text.strip().splitlines()), 2)
+
+    def test_aco_expanded_is_reported_as_not_applicable(self):
+        rows = [make_record(algo="aco", expanded=None)]
+        stats = summarize(rows)
+        self.assertIsNone(stats["aco"]["median_expanded"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "aco.csv"
+            write_csv(rows, out)
+            with out.open(newline="", encoding="utf-8") as fh:
+                row = next(csv.DictReader(fh))
+            self.assertEqual(row["expanded"], "")
 
 
 if __name__ == "__main__":
