@@ -18,7 +18,7 @@ This document is the **single source of truth** for the project: problem model, 
 | Informed ACO extension | Done (`InformedAntColony`, not in `ALGORITHMS`) |
 | Unit tests | 145 tests (all active, including the full 70-scenario optimality checks) |
 | Experiment scripts (JPS, ACO, density, memory) | Done |
-| Full benchmark results, figures, report, video | Main benchmark + additional experiments done (`results/`, `docs/`); figures, report, video pending |
+| Full benchmark results, figures, report, video | Main benchmark + additional experiments + SVG figures done (`results/`, `docs/`, `docs/figures/`); report, video pending |
 
 Quick check:
 
@@ -198,13 +198,15 @@ Pathfinding/
 │   ├── jps_experiments.py        # JPS vs A* tables, statistics, ablations
 │   ├── aco_experiments.py        # ACO main/sweep/curves
 │   ├── density_scaling.py        # runtime/expanded vs obstacle density
-│   └── memory_probe.py           # per-algorithm peak RSS
+│   ├── memory_probe.py           # per-algorithm peak RSS
+│   └── make_figures.py           # SVG report figures (stdlib only)
 ├── docs/
 │   ├── jps_analysis.md           # JPS pruning/optimality analysis
 │   ├── theta_star_analysis.md    # Theta* conservative-LOS counterexample
 │   ├── aco_results.md            # ACO informed/tuning/curves results
 │   ├── density_scaling.md        # obstacle-density scaling results
-│   └── peak_memory.md            # per-algorithm peak-memory probe
+│   ├── peak_memory.md            # per-algorithm peak-memory probe
+│   └── figures/                  # generated SVG figures + index.html
 ├── src/pathfinding/
 │   ├── grid.py                   # Grid, parse/load .map, neighbors
 │   ├── scenario.py               # Scenario, parse/load .scen, validate
@@ -553,6 +555,8 @@ PYTHONPATH=src python3 -m pathfinding.cli bench \
 - JPS/A* per-map tables, statistics and ablations: `PYTHONPATH=src python3 scripts/jps_experiments.py`.
 - Obstacle-density scaling (A*, Theta*, JPS): `PYTHONPATH=src python3 scripts/density_scaling.py` (see [docs/density_scaling.md](docs/density_scaling.md)).
 - Per-algorithm peak memory: `PYTHONPATH=src python3 scripts/memory_probe.py` (see [docs/peak_memory.md](docs/peak_memory.md)).
+- Report figures: `python3 scripts/make_figures.py` writes SVGs and a local
+  gallery to `docs/figures/` (open `docs/figures/index.html`).
 - Output lands in `results/` (gitignored) — **commit the CSV used for the figures** into `results/final/` if you want the plots to be verifiable.
 - Reproduce the scenario set with: `python scripts/make_sample_scen.py --data-dir Data --count 10 --dry-run`.
 
@@ -604,6 +608,20 @@ These files are the curated raw results used by the report tables/figures:
 
 The JSON sources (`summary.json`, `env.json`, curve files) stay in the
 gitignored `results/` tree; only the CSV deliverables above are committed.
+
+#### 11.7.3. Figures
+
+All report figures are generated from `results/final/*.csv` using only the
+standard library:
+
+```bash
+python3 scripts/make_figures.py
+# wrote docs/figures/*.svg and docs/figures/index.html
+```
+
+Open `docs/figures/index.html` locally to browse the figures. The gallery
+contains the main benchmark, ACO quality/beta-sweep/convergence, JPS scaling,
+density scaling, peak memory and the Theta* counterexample.
 
 ### 11.8. API
 
