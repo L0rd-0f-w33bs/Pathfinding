@@ -1,0 +1,5 @@
+variant,config,n,succ_pct,med_gap,iqr_gap,med_ms,med_evals
+aco-informed-dijkstra,beta=1,120,31.7,0.8471,0.6134,300.6,0
+aco-informed-dijkstra,beta=2.5,120,78.3,0.2216,0.1968,301.1,9
+aco-informed-dijkstra,beta=5,120,100.0,0.0275,0.0416,301.5,58
+aco-informed-dijkstra,beta=8,120,100.0,0.0005,0.0035,301.5,62

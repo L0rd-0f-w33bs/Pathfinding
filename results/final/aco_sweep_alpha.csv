@@ -1,0 +1,4 @@
+variant,config,n,succ_pct,med_gap,iqr_gap,med_ms,med_evals
+aco-informed-dijkstra,alpha=0.5,120,78.3,0.2559,0.1539,301.3,8
+aco-informed-dijkstra,alpha=1,120,78.3,0.2195,0.1921,301.3,10
+aco-informed-dijkstra,alpha=2,120,78.3,0.1782,0.2478,301.3,12

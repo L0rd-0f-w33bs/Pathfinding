@@ -1,0 +1,4 @@
+variant,config,n,succ_pct,med_gap,iqr_gap,med_ms,med_evals
+aco-informed-dijkstra,rho=0.05,120,78.3,0.2292,0.1909,300.9,9
+aco-informed-dijkstra,rho=0.1,120,78.3,0.2195,0.2008,301.2,10
+aco-informed-dijkstra,rho=0.3,120,78.3,0.1799,0.2327,301.4,12

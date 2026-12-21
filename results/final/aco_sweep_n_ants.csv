@@ -1,0 +1,4 @@
+variant,config,n,succ_pct,med_gap,iqr_gap,med_ms,med_evals
+aco-informed-dijkstra,n_ants=10,120,78.3,0.1384,0.2390,301.2,14
+aco-informed-dijkstra,n_ants=30,120,78.3,0.2225,0.1892,301.3,9
+aco-informed-dijkstra,n_ants=50,120,78.3,0.2535,0.1680,301.1,8
