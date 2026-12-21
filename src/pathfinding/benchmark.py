@@ -395,13 +395,37 @@ def collect_environment() -> dict:
         ).strip()
     except (OSError, subprocess.CalledProcessError):
         env["git_commit"] = None
+    peak_rss_mb = _peak_rss_mb()
+    if peak_rss_mb is not None:
+        env["peak_rss_mb"] = peak_rss_mb
     return env
+
+
+def _peak_rss_mb() -> float | None:
+    """Peak resident set size of the current process, if the OS exposes it."""
+    try:
+        import resource
+    except ImportError:  # Windows: no resource module in the stdlib.
+        return None
+    try:
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    except (OSError, ValueError):
+        return None
+    # Linux/macOS report bytes or KiB depending on the platform.
+    if sys.platform == "darwin":
+        return round(rss / (1024.0 * 1024.0), 1)
+    return round(rss / 1024.0, 1)
 
 
 def write_env(path: str | Path, env: dict, config: BenchmarkConfig) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(env)
+    # Refresh at write time so scripts that captured ``env`` before running
+    # still record the peak after all solves.
+    peak_rss_mb = _peak_rss_mb()
+    if peak_rss_mb is not None:
+        payload["peak_rss_mb"] = peak_rss_mb
     payload["benchmark"] = {
         "scenarios": len(config.scenarios),
         "runs": config.runs,

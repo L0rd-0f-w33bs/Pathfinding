@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import math
+import sys
 import tempfile
 import time
 import unittest
@@ -97,7 +99,11 @@ class TestHarness(unittest.TestCase):
             header = out.read_text(encoding="utf-8").splitlines()[0]
             for column in ("run", "seed", "valid", "timeout", "family"):
                 self.assertIn(column, header)
-            self.assertTrue((Path(tmp) / "env.json").is_file())
+            env_path = Path(tmp) / "env.json"
+            self.assertTrue(env_path.is_file())
+            env = json.loads(env_path.read_text(encoding="utf-8"))
+            if sys.platform != "win32":
+                self.assertIn("peak_rss_mb", env)
 
     def test_invalid_path_is_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:

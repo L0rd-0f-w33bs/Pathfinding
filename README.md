@@ -17,8 +17,8 @@ This document is the **single source of truth** for the project: problem model, 
 | **A\*, Theta\*, JPS, ACO (core search)** | **Done** (A\*/JPS match the `.scen` optimum on 70/70 scenarios) |
 | Informed ACO extension | Done (`InformedAntColony`, not in `ALGORITHMS`) |
 | Unit tests | 145 tests (all active, including the full 70-scenario optimality checks) |
-| Experiment scripts (JPS vs A\*, ACO main/sweep/curves) | Done |
-| Full benchmark results, figures, report, video | Main benchmark run done (`results/final/main.csv`); figures, report, video pending |
+| Experiment scripts (JPS, ACO, density, memory) | Done |
+| Full benchmark results, figures, report, video | Main benchmark + additional experiments done (`results/`, `docs/`); figures, report, video pending |
 
 Quick check:
 
@@ -196,9 +196,15 @@ Pathfinding/
 ├── scripts/
 │   ├── make_sample_scen.py       # seeded .scen reduction
 │   ├── jps_experiments.py        # JPS vs A* tables, statistics, ablations
-│   └── aco_experiments.py        # ACO main/sweep/curves
+│   ├── aco_experiments.py        # ACO main/sweep/curves
+│   ├── density_scaling.py        # runtime/expanded vs obstacle density
+│   └── memory_probe.py           # per-algorithm peak RSS
 ├── docs/
-│   └── jps_analysis.md           # JPS pruning/optimality analysis
+│   ├── jps_analysis.md           # JPS pruning/optimality analysis
+│   ├── theta_star_analysis.md    # Theta* conservative-LOS counterexample
+│   ├── aco_results.md            # ACO informed/tuning/curves results
+│   ├── density_scaling.md        # obstacle-density scaling results
+│   └── peak_memory.md            # per-algorithm peak-memory probe
 ├── src/pathfinding/
 │   ├── grid.py                   # Grid, parse/load .map, neighbors
 │   ├── scenario.py               # Scenario, parse/load .scen, validate
@@ -404,7 +410,7 @@ Notes on the gap:
 4. **Statistics:** report median + IQR; any claim that "A beats B" requires **Wilcoxon signed-rank** or **Mann-Whitney U** (implement it yourself if SciPy is not used, or state the dependency).
 5. **Scaling:** plot **log-log** runtime and expanded nodes against (a) optimal path length, (b) obstacle density of the map. Compare against the theoretical prediction.
 6. **Ablation:** at least **one** of: heuristic (octile vs euclidean vs 0), corner-cutting (forbidden vs allowed — comparison only), LOS (supercover vs bresenham), ACO parameters, or tie-break.
-7. **Environment:** record CPU, RAM, OS, Python version, wall-clock time and peak memory.
+7. **Environment:** record CPU, RAM, OS, Python version, wall-clock time and peak memory (`peak_rss_mb` in `env.json`).
 8. **Reproducibility:** every figure/table in the report must be regenerable with **one command** from the README (a script in `scripts/` or `cli bench`).
 9. **Fairness:** same maps, same start/goal, same movement model, same hardware; publish the stopping condition and budget; never cherry-pick seeds.
 
@@ -543,8 +549,10 @@ PYTHONPATH=src python3 -m pathfinding.cli bench \
 - `RUNS=30` applies to ACO only; A*/Theta*/JPS run once (the runner separates `runs`).
 - ACO needs a time budget on the 512×512 maps; the command above uses 500 ms per ACO run. `tasks.py bench` does not expose `--time-budget-ms`, so use the CLI command above for the full run.
 - ACO has no node-expansion metric: the per-run CSV leaves `expanded` empty and the summary prints `n/a`.
-- ACO variants (naive vs informed) have their own runner: `PYTHONPATH=src python3 scripts/aco_experiments.py main --algos aco aco-informed-dijkstra --runs 30 --budget-ms 500`.
+- ACO variants (naive vs informed) have their own runner: `PYTHONPATH=src python3 scripts/aco_experiments.py main --algos aco-informed-dijkstra --runs 30 --budget-ms 500 --beta 8 --split test` (see [docs/aco_results.md](docs/aco_results.md)).
 - JPS/A* per-map tables, statistics and ablations: `PYTHONPATH=src python3 scripts/jps_experiments.py`.
+- Obstacle-density scaling (A*, Theta*, JPS): `PYTHONPATH=src python3 scripts/density_scaling.py` (see [docs/density_scaling.md](docs/density_scaling.md)).
+- Per-algorithm peak memory: `PYTHONPATH=src python3 scripts/memory_probe.py` (see [docs/peak_memory.md](docs/peak_memory.md)).
 - Output lands in `results/` (gitignored) — **commit the CSV used for the figures** into `results/final/` if you want the plots to be verifiable.
 - Reproduce the scenario set with: `python scripts/make_sample_scen.py --data-dir Data --count 10 --dry-run`.
 
@@ -572,6 +580,30 @@ set is final); the environment snapshot from that run is `results/env.json`.
 \* ACO gap is the median over successful runs only. Naive ACO solved
 30/2100 runs (1.4%) overall; the informed variant is the one intended for
 reportable ACO gaps (README §7.4).
+
+Additional experiment results: [ACO informed/tuning/curves](docs/aco_results.md),
+[obstacle-density scaling](docs/density_scaling.md),
+[peak-memory probe](docs/peak_memory.md), and the
+[Theta* counterexample](docs/theta_star_analysis.md).
+
+#### 11.7.2. Final result CSVs (`results/final/`)
+
+These files are the curated raw results used by the report tables/figures:
+
+| File | Contents |
+|---|---|
+| `main.csv` | Main 70-scenario benchmark: A*, Theta*, JPS, ACO naive |
+| `aco_informed_dijkstra_beta8.csv` | Primary ACO result (tuned Dijkstra potential) |
+| `aco_informed_octile_beta8.csv` | Potential ablation: octile vs Dijkstra |
+| `aco_informed_dijkstra_beta2.5.csv` | Default-beta ACO result, for tuning comparison |
+| `aco_sweep_alpha.csv`, `aco_sweep_beta.csv`, `aco_sweep_rho.csv`, `aco_sweep_n_ants.csv` | TUNE-split parameter sweeps |
+| `aco_curves_16room_000_0.csv` | Flattened convergence traces from `16room_000`, scenario 0 |
+| `jps_vs_astar.csv` | Per-scenario JPS/A* comparison |
+| `density_scaling.csv` | Synthetic obstacle-density scaling (A*, Theta*, JPS) |
+| `memory_probe.csv` | Per-algorithm peak-RSS probe |
+
+The JSON sources (`summary.json`, `env.json`, curve files) stay in the
+gitignored `results/` tree; only the CSV deliverables above are committed.
 
 ### 11.8. API
 
